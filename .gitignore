@@ -8,3 +8,5 @@ hs_err_pid*
 /project/target/
 /project/project/target/
 /.bsp/
+/.metals
+/.vscode

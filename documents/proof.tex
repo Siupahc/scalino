@@ -360,8 +360,9 @@ $\cfg{0, \emptyStack, \emptyset, \varepsilon} \steps[\Cp{0}(c)] \cfg{|\Cp{0}(c)|
 
 \section{Limitation}
 
-The theorem only guarantees that programs that terminate in the interpreter also terminate in the compiled code.
-It does not say anything about programs that are stucked because of a division by zero or an uninitialized variable.
-Those are however verified by ScalaCheck.
+The theorem only guarantees that programs that terminate in the interpreter also
+terminate in the compiled code. It does not say anything about programs that get
+stuck because of a division by zero or an uninitialized variable. Those are
+however checked by ScalaCheck.
 
 \end{document}

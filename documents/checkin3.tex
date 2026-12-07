@@ -1,0 +1,140 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{hyperref}
+
+\hypersetup{hidelinks}
+
+\newcommand{\Cp}[1]{\mathcal{C}_{#1}}
+\newcommand{\C}{\mathcal{C}}
+\newcommand{\bigstep}{\Downarrow}
+\newcommand{\steps}[1][]{\to^*_{#1}}
+\newcommand{\subcode}[1]{\sqsubseteq_{#1}}
+\newcommand{\cfg}[1]{\langle #1 \rangle}
+\newcommand{\emptyStack}{[\,]}
+\newcommand{\kw}[1]{\textsf{\bfseries #1}}
+
+\title{CS-462 -- Check-In \#3 \\ \large Property-based testing and correctness proof}
+\author{Louis Chapuis}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Vision}
+
+The vision is still the same as in Check-In \#1 and \#2: Scalino is IMP with
+subtraction, integer division, and \kw{print}, with a big-step reference
+interpreter and a compiler to a small stack machine, and the goal is to show
+that the two agree. Since Check-In \#2, the automated tests and the correctness
+proof have been added on top of the prototype.
+
+\section{Summary of progress}
+
+Since Check-In \#2, I completed two things: automated property-based testing
+with CI, and the paper proof of the compiler correctness theorem. Everything is
+in the repository at \url{https://github.com/Siupahc/scalino}.
+
+\medskip
+\noindent
+\begin{tabular}{@{}ll@{}}
+  \texttt{Generators.scala}      & ScalaCheck generators for well-formed, terminating programs \\
+  \texttt{PropertySuite.scala}   & 5 ScalaCheck properties (1000 random cases each) \\
+  \texttt{GeneratorStats.scala}  & small script to inspect the distribution of generated programs \\
+  \texttt{.github/workflows/ci.yml} & GitHub Actions workflow running \texttt{sbt test} on push/PR \\
+  \texttt{documents/proof.tex}   & paper proof of the compiler correctness theorem \\
+\end{tabular}
+\medskip
+
+For testing, I added \texttt{munit-scalacheck} and wrote five properties on top
+of the 28 existing unit tests (so 33 tests in total, all passing in CI):
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \setlength{\parskip}{0pt}
+  \item the correctness theorem itself: whenever the interpreter terminates in
+  $\cfg{\sigma, \omega}$, the VM stops in
+  $\cfg{|\Cp{0}(c)|, \emptyStack, \sigma, \omega}$, and whenever one gets stuck,
+  the other gets stuck for the same reason after the same output;
+  \item a test version of the two expression lemmas for $\C(a)$ and $\C(b)$,
+  starting from an arbitrary stack $S$;
+  \item that $|\Cp{p}(c)|$ does not depend on $p$ and all jump targets stay
+  within $[p, p + |\Cp{p}(c)|]$;
+  \item that the \texttt{.scalinobc} text format reads back what it writes on
+  random bytecode.
+\end{itemize}
+
+The main difficulty in writing the generators was making sure generated programs
+always terminate without blowing up \texttt{BigInt} values. Loops are generated
+with a dedicated counter that the body can read but not assign, bounded to at
+most 4 iterations and nesting depth 2. Variables are tracked across statements so
+only declared variables are used, while still allowing \texttt{DivisionByZero}
+and \texttt{Unbound} failures (e.g.\ reading a variable declared inside an
+untaken branch). On a sample of 10\,000 generated programs, roughly 66\%
+terminate and 34\% get stuck, and 66\% contain at least one loop. I also did a
+quick mutation check (swapping the operands of \texttt{DIV} in the compiler),
+which the theorem property caught on the second generated program.
+
+I also wrote a paper proof (see \texttt{documents/proof.pdf}) of
+\[
+  \cfg{\emptyset, \varepsilon, c} \bigstep \cfg{\sigma, \omega}
+  \quad\implies\quad
+  \cfg{0, \emptyStack, \emptyset, \varepsilon}
+    \steps[\Cp{0}(c)] \cfg{|\Cp{0}(c)|, \emptyStack, \sigma, \omega}.
+\]
+A direct induction on this statement gets stuck on sequences $c_1;\, c_2$,
+because $c_2$ starts from an arbitrary store/output $\sigma', \omega'$, at a
+non-zero index $p_2$, and inside a larger bytecode $C$. To fix this, I
+strengthened the induction hypothesis using the relation $D \subcode{p} C$
+(meaning $D$ appears inside $C$ at index $p$), proved two helper lemmas for
+arithmetic and Boolean expressions with an arbitrary stack $S$, and then proved
+the general command lemma by induction on the derivation of $\bigstep$. The
+theorem follows immediately by taking $C = \Cp{0}(c)$, $p = 0$,
+$S = \emptyStack$, $\sigma = \emptyset$, and $\omega = \varepsilon$. Note that
+the proof only covers terminating executions; stuck executions are only checked
+by ScalaCheck, and non-termination is neither tested nor proved.
+
+\section{Activity breakdown}
+
+I work alone on this project, so I did all of the above.
+
+\section{Productivity analysis}
+
+In Check-In \#2, I set two goals for this phase: ScalaCheck property-based tests
+(Satisfactory), the paper proof (Good), and a WebAssembly backend (Excellent). I
+completed the first two, and did not finish the WebAssembly backend. My estimate
+for adding a full WebAssembly backend in the same sprint was too optimistic:
+getting the generators right (especially loop termination and \texttt{BigInt}
+growth) and understanding how to properly generalize the proof took most of the
+time I had.
+
+\section{Self-assessment}
+
+\textbf{Good.} Both the \emph{Satisfactory} goal and the \emph{Good} goal from
+Check-In \#2 are done. It is not \emph{Excellent} because I did not get to the
+WebAssembly backend.
+
+\section{Goals for the next phase}
+
+\noindent\textbf{Satisfactory: polish and final report.} Update the \texttt{README} to
+document the ScalaCheck suite, \texttt{GeneratorStats}, and the proof, clean up
+any remaining rough edges in the code and proof, and write the final report
+bringing together the semantics, implementation, testing, and correctness proof.
+Also, package the project so it runs as a real \texttt{scalino} command instead
+of through \texttt{sbt}.
+
+\smallskip
+\noindent\textbf{Good/Excellent: WebAssembly backend.} Implement the \texttt{-wasm} option
+compiling Scalino's AST to a WebAssembly module (handling structured control
+flow with \texttt{block}/\texttt{loop}/\texttt{br\_if} and bounded integers),
+and run the ScalaCheck agreement tests against it as well.
+
+\section{AI use}
+
+As in the previous check-ins, I used AI assistants (Claude and Gemini) to
+discuss how to design the ScalaCheck generators and how to structure the
+generalized induction for the proof, to help write and format the \LaTeX{}, which I then reviewed, tested, and
+edited.
+
+\end{document}

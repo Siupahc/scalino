@@ -1,0 +1,367 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{mathpartir}
+
+% Theorem environments
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+
+% Convenience macros (matching Check-In #1)
+\newcommand{\C}{\mathcal{C}}
+\newcommand{\Cp}[1]{\mathcal{C}_{#1}}
+\newcommand{\bigstep}{\Downarrow}
+\newcommand{\step}[1][]{\to_{#1}}
+\newcommand{\steps}[1][]{\to^*_{#1}}
+\newcommand{\subcode}[1]{\sqsubseteq_{#1}}
+\newcommand{\cfg}[1]{\langle #1 \rangle}
+\newcommand{\emptyStack}{[\,]}
+\newcommand{\kw}[1]{\textsf{\bfseries #1}}
+\newcommand{\ins}[1]{\text{\texttt{#1}}}
+\newcommand{\encode}[1]{\ulcorner #1 \urcorner}
+
+\title{CS-462 -- Correctness Proof \\ \large Compiler correctness for Scalino}
+\author{Louis Chapuis}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\section{The theorem}
+
+In Check-In \#1, we defined the large-step operational semantics $\bigstep$ of
+Scalino, the stack machine transitions $\step[C]$ (for a fixed bytecode list
+$C$), and the compilation function $\Cp{p}(c)$ that compiles a command $c$
+starting at code index $p$. The goal is to prove that compiling a program
+preserves its behavior whenever it terminates:
+
+\begin{theorem}[Compiler correctness]\label{thm:correctness}
+For every command $c$, store $\sigma$, and output $\omega$,
+\[
+  \cfg{\emptyset, \varepsilon, c} \bigstep \cfg{\sigma, \omega}
+  \quad\implies\quad
+  \cfg{0, \emptyStack, \emptyset, \varepsilon}
+    \steps[\Cp{0}(c)] \cfg{|\Cp{0}(c)|, \emptyStack, \sigma, \omega}.
+\]
+\end{theorem}
+
+Here $\step[C]$ is a single step of the stack machine running bytecode $C$, and
+$\steps[C]$ is its reflexive transitive closure (zero or more steps). The
+machine starts at $pc = 0$ with an empty stack $\emptyStack$, empty store
+$\emptyset$, and empty output $\varepsilon$, and finishes when $pc$ reaches the
+length of the compiled code.
+
+\section{Why a direct induction does not work}
+
+If we try to prove Theorem~\ref{thm:correctness} directly by induction on the
+derivation of $\cfg{\emptyset, \varepsilon, c} \bigstep \cfg{\sigma, \omega}$,
+we get stuck on the sequence case $c = c_1;\, c_2$:
+\[
+  \inferrule*[left=Seq]
+    {\cfg{\emptyset, \varepsilon, c_1} \bigstep \cfg{\sigma', \omega'} \\
+     \cfg{\sigma', \omega', c_2} \bigstep \cfg{\sigma, \omega}}
+    {\cfg{\emptyset, \varepsilon, c_1;\, c_2} \bigstep \cfg{\sigma, \omega}}
+\]
+Here the compiled code is $C = \Cp{0}(c_1),\, \Cp{p_2}(c_2)$ with
+$p_2 = |\Cp{0}(c_1)|$. For $c_1$, the induction hypothesis gives a run on
+$\Cp{0}(c_1)$ alone, not on the full code $C$. For $c_2$, we cannot even apply
+it: $c_2$ starts from $\sigma'$ and $\omega'$ instead of $\emptyset$ and
+$\varepsilon$, the machine is at $pc = p_2$ instead of $0$, and the code at
+index $p_2$ is $\Cp{p_2}(c_2)$ rather than $\Cp{0}(c_2)$ (its jumps are shifted
+by $p_2$).
+
+The same issue shows up for arithmetic expressions like $a_1 + a_2$: when
+evaluating $a_2$, the result of $a_1$ is already on the stack, so assuming an
+empty stack does not work either.
+
+So the theorem as stated is too weak to be used as an induction hypothesis. We
+need to strengthen it so that it holds for any surrounding bytecode $C$, any
+starting index $p$, any initial stack $S$, and any initial store $\sigma$ and
+output $\omega$.
+
+\section{Generalizing the statement}
+
+To talk about a piece of compiled code $D$ sitting inside a larger program $C$ at index $p$, we
+write
+\[
+  D \subcode{p} C
+  \quad\iff\quad
+  C = C_1,\, D,\, C_2 \text{ for some } C_1, C_2 \text{ with } |C_1| = p.
+\]
+In other words, $C[p + k] = D[k]$ for all $0 \le k < |D|$. Two immediate facts
+follow from this definition:
+\begin{itemize}
+  \item If $(D_1, D_2) \subcode{p} C$, then $D_1 \subcode{p} C$ and
+  $D_2 \subcode{p + |D_1|} C$.
+  \item $C \subcode{0} C$ (taking $C_1 = C_2 = \varepsilon$).
+\end{itemize}
+
+With this notation, the whole proof fixes a single bytecode $C$ and only ever
+uses $\steps[C]$, which is reflexive and transitive.
+
+\begin{lemma}[Arithmetic expressions]\label{lem:aexp}
+If $\cfg{\sigma, a} \bigstep n$ and $\C(a) \subcode{p} C$, then for any stack
+$S$ and output $\omega$,
+\[
+  \cfg{p, S, \sigma, \omega} \steps[C] \cfg{p + |\C(a)|, n :: S, \sigma, \omega}.
+\]
+\end{lemma}
+\begin{proof}
+We proceed by induction on the derivation of $\cfg{\sigma, a} \bigstep n$,
+looking at the last rule used.
+
+\begin{itemize}
+  \item \textbf{Case \textsc{Num} ($a = n$).} We have $\C(n) = \ins{PUSH } n$,
+  which has length $1$. Since $\C(n) \subcode{p} C$, we have
+  $C[p] = \ins{PUSH } n$. By \textsc{M-Push},
+  \[
+    \cfg{p, S, \sigma, \omega} \step[C] \cfg{p + 1, n :: S, \sigma, \omega},
+  \]
+  and since $|\C(n)| = 1$, this is the desired conclusion.
+
+  \item \textbf{Case \textsc{Var} ($a = x$).} The premise of \textsc{Var} gives
+  $\sigma(x) = n$. We have $\C(x) = \ins{LOAD } x$ of length $1$, so
+  $C[p] = \ins{LOAD } x$. By \textsc{M-Load},
+  \[
+    \cfg{p, S, \sigma, \omega} \step[C] \cfg{p + 1, n :: S, \sigma, \omega},
+  \]
+  which again matches $|\C(x)| = 1$.
+
+  \item \textbf{Case \textsc{Op} ($a = a_1 \oplus a_2$).} The premises of
+  \textsc{Op} are $\cfg{\sigma, a_1} \bigstep n_1$,
+  $\cfg{\sigma, a_2} \bigstep n_2$, and $n = n_1 \oplus n_2$. By definition of
+  the compiler,
+  \[
+    \C(a) = \C(a_1),\; \C(a_2),\; \ins{OP},
+  \]
+  where $\ins{OP}$ is the instruction matching $\oplus$. Let
+  $p_1 = p + |\C(a_1)|$ and $p_2 = p_1 + |\C(a_2)|$. Since
+  $\C(a) \subcode{p} C$, our concatenation property gives
+  $\C(a_1) \subcode{p} C$, $\C(a_2) \subcode{p_1} C$, and
+  $C[p_2] = \ins{OP}$. We can then chain the steps:
+  \begin{align*}
+    \cfg{p, S, \sigma, \omega}
+      &\steps[C] \cfg{p_1, n_1 :: S, \sigma, \omega}
+        && \text{(IH on $a_1$, with stack $S$)} \\
+      &\steps[C] \cfg{p_2, n_2 :: n_1 :: S, \sigma, \omega}
+        && \text{(IH on $a_2$, with stack $n_1 :: S$)} \\
+      &\step[C]  \cfg{p_2 + 1, n :: S, \sigma, \omega}
+        && \text{(\textsc{M-Op}, since $C[p_2] = \ins{OP}$ and $n = n_1 \oplus n_2$).}
+  \end{align*}
+  By transitivity of $\steps[C]$, and since
+  $p_2 + 1 = p + |\C(a_1)| + |\C(a_2)| + 1 = p + |\C(a)|$, we get the result.
+
+  \item \textbf{Case \textsc{Div} ($a = a_1 / a_2$).} This is identical to the
+  \textsc{Op} case, with $\ins{DIV}$ instead of $\ins{OP}$ and \textsc{M-Div}
+  instead of \textsc{M-Op}. The extra premise $n_2 \neq 0$ of \textsc{Div} is
+  exactly the side condition required by \textsc{M-Div}. \qedhere
+\end{itemize}
+\end{proof}
+
+\begin{lemma}[Boolean expressions]\label{lem:bexp}
+Let $\encode{\kw{true}} = 1$ and $\encode{\kw{false}} = 0$. If
+$\cfg{\sigma, b} \bigstep v$ and $\C(b) \subcode{p} C$, then for any stack $S$
+and output $\omega$,
+\[
+  \cfg{p, S, \sigma, \omega} \steps[C] \cfg{p + |\C(b)|, \encode{v} :: S, \sigma, \omega}.
+\]
+\end{lemma}
+\begin{proof}
+Since the Boolean expressions in Scalino are not recursive, we do not even need
+induction: we can just look at the last rule used for
+$\cfg{\sigma, b} \bigstep v$.
+
+\begin{itemize}
+  \item \textbf{Case \textsc{True} ($b = \kw{true}$, $v = \kw{true}$).} We have
+  $\C(\kw{true}) = \ins{PUSH } 1$ of length $1$, so $C[p] = \ins{PUSH } 1$. By
+  \textsc{M-Push},
+  \[
+    \cfg{p, S, \sigma, \omega}
+      \step[C] \cfg{p + 1, 1 :: S, \sigma, \omega},
+  \]
+  and since $\encode{\kw{true}} = 1$ and $|\C(\kw{true})| = 1$, we are done.
+
+  \item \textbf{Case \textsc{False} ($b = \kw{false}$, $v = \kw{false}$).} Same
+  as \textsc{True}, with $\C(\kw{false}) = \ins{PUSH } 0$ and
+  $\encode{\kw{false}} = 0$.
+
+  \item \textbf{Case \textsc{Lt-T} ($b = a_1 < a_2$, $v = \kw{true}$).} The
+  premises of \textsc{Lt-T} are $\cfg{\sigma, a_1} \bigstep n_1$,
+  $\cfg{\sigma, a_2} \bigstep n_2$, and $n_1 < n_2$. The compiler produces
+  \[
+    \C(b) = \C(a_1),\; \C(a_2),\; \ins{LT}.
+  \]
+  Let $p_1 = p + |\C(a_1)|$ and $p_2 = p_1 + |\C(a_2)|$. From
+  $\C(b) \subcode{p} C$, we get $\C(a_1) \subcode{p} C$,
+  $\C(a_2) \subcode{p_1} C$, and $C[p_2] = \ins{LT}$. Applying Lemma~\ref{lem:aexp} twice:
+  \begin{align*}
+    \cfg{p, S, \sigma, \omega}
+      &\steps[C] \cfg{p_1, n_1 :: S, \sigma, \omega}
+        && \text{(Lemma~\ref{lem:aexp} on $a_1$, with stack $S$)} \\
+      &\steps[C] \cfg{p_2, n_2 :: n_1 :: S, \sigma, \omega}
+        && \text{(Lemma~\ref{lem:aexp} on $a_2$, with stack $n_1 :: S$)} \\
+      &\step[C]  \cfg{p_2 + 1, 1 :: S, \sigma, \omega}
+        && \text{(\textsc{M-LtT}, since $C[p_2] = \ins{LT}$ and $n_1 < n_2$).}
+  \end{align*}
+  By transitivity of $\steps[C]$, since $\encode{\kw{true}} = 1$ and
+  $p_2 + 1 = p + |\C(b)|$, this gives the result.
+
+  \item \textbf{Case \textsc{Lt-F} ($b = a_1 < a_2$, $v = \kw{false}$).}
+  Identical to \textsc{Lt-T}, except the premise is $n_1 \ge n_2$, so the last
+  step uses \textsc{M-LtF} and pushes $0 = \encode{\kw{false}}$. \qedhere
+\end{itemize}
+\end{proof}
+
+With these two lemmas, we now have the tools to prove the stronger theorem.
+
+\begin{lemma}[Commands]\label{lem:com}
+If $\cfg{\sigma, \omega, c} \bigstep \cfg{\sigma', \omega'}$ and
+$\Cp{p}(c) \subcode{p} C$, then for any stack $S$,
+\[
+  \cfg{p, S, \sigma, \omega} \steps[C] \cfg{p + |\Cp{p}(c)|, S, \sigma', \omega'}.
+\]
+\end{lemma}
+\begin{proof}
+We proceed by induction on the derivation of
+$\cfg{\sigma, \omega, c} \bigstep \cfg{\sigma', \omega'}$, looking at the last
+rule used.
+
+\begin{itemize}
+  \item \textbf{Case \textsc{Skip} ($c = \kw{skip}$).} We have
+  $\sigma' = \sigma$, $\omega' = \omega$, and $\Cp{p}(\kw{skip}) = \varepsilon$
+  of length $0$. By reflexivity of $\steps[C]$,
+  $\cfg{p, S, \sigma, \omega} \steps[C] \cfg{p + 0, S, \sigma, \omega}$.
+
+  \item \textbf{Case \textsc{Assgn} ($c = x := a$).} The premise gives
+  $\cfg{\sigma, a} \bigstep n$ with $\sigma' = \sigma[x \mapsto n]$ and
+  $\omega' = \omega$. We have $\Cp{p}(x := a) = \C(a),\, \ins{STORE } x$. Let
+  $p_1 = p + |\C(a)|$; then $\C(a) \subcode{p} C$ and
+  $C[p_1] = \ins{STORE } x$. Chaining Lemma~\ref{lem:aexp} and \textsc{M-Store}:
+  \begin{align*}
+    \cfg{p, S, \sigma, \omega}
+      &\steps[C] \cfg{p_1, n :: S, \sigma, \omega}
+        && \text{(Lemma~\ref{lem:aexp} on $a$)} \\
+      &\step[C]  \cfg{p_1 + 1, S, \sigma[x \mapsto n], \omega}
+        && \text{(\textsc{M-Store}),}
+  \end{align*}
+  and $p_1 + 1 = p + |\Cp{p}(x := a)|$.
+
+  \item \textbf{Case \textsc{Print} ($c = \kw{print}\ a$).} Same as
+  \textsc{Assgn}, using $\ins{PRINT}$ and \textsc{M-Print} to reach
+  $\cfg{p + |\C(a)| + 1, S, \sigma, \omega \cdot n}$.
+
+  \item \textbf{Case \textsc{Seq} ($c = c_1;\, c_2$).} The premises are
+  $\cfg{\sigma, \omega, c_1} \bigstep \cfg{\sigma_1, \omega_1}$ and
+  $\cfg{\sigma_1, \omega_1, c_2} \bigstep \cfg{\sigma', \omega'}$. We have
+  $\Cp{p}(c_1;\, c_2) = \Cp{p}(c_1),\, \Cp{p_2}(c_2)$ with
+  $p_2 = p + |\Cp{p}(c_1)|$. From $\Cp{p}(c_1;\, c_2) \subcode{p} C$, we get
+  $\Cp{p}(c_1) \subcode{p} C$ and $\Cp{p_2}(c_2) \subcode{p_2} C$. Applying the
+  IH twice:
+  \begin{align*}
+    \cfg{p, S, \sigma, \omega}
+      &\steps[C] \cfg{p_2, S, \sigma_1, \omega_1}
+        && \text{(IH on $c_1$)} \\
+      &\steps[C] \cfg{p_2 + |\Cp{p_2}(c_2)|, S, \sigma', \omega'}
+        && \text{(IH on $c_2$),}
+  \end{align*}
+  and $p_2 + |\Cp{p_2}(c_2)| = p + |\Cp{p}(c_1)| + |\Cp{p_2}(c_2)| = p + |\Cp{p}(c_1;\, c_2)|$.
+
+  \item \textbf{Case \textsc{If-T} ($c = \kw{if}\ b\ \kw{then}\ c_1\ \kw{else}\ c_2$).}
+  The premises are $\cfg{\sigma, b} \bigstep \kw{true}$ and
+  $\cfg{\sigma, \omega, c_1} \bigstep \cfg{\sigma', \omega'}$. The compiler
+  produces
+  \[
+    \Cp{p}(c) = \C(b),\; \ins{JMPZ }\ell_2,\; \Cp{p_1}(c_1),\;
+      \ins{JMP }\ell_3,\; \Cp{\ell_2}(c_2),
+  \]
+  where $p_1 = p + |\C(b)| + 1$, $\ell_2 = p_1 + |\Cp{p_1}(c_1)| + 1$, and
+  $\ell_3 = \ell_2 + |\Cp{\ell_2}(c_2)| = p + |\Cp{p}(c)|$. From
+  $\Cp{p}(c) \subcode{p} C$, we have $\C(b) \subcode{p} C$,
+  $C[p_1 - 1] = \ins{JMPZ }\ell_2$, $\Cp{p_1}(c_1) \subcode{p_1} C$, and
+  $C[\ell_2 - 1] = \ins{JMP }\ell_3$. Then:
+  \begin{align*}
+    \cfg{p, S, \sigma, \omega}
+      &\steps[C] \cfg{p_1 - 1, 1 :: S, \sigma, \omega}
+        && \text{(Lemma~\ref{lem:bexp} on $b$)} \\
+      &\step[C]  \cfg{p_1, S, \sigma, \omega}
+        && \text{(\textsc{M-JmpzF}, since $1 \neq 0$)} \\
+      &\steps[C] \cfg{\ell_2 - 1, S, \sigma', \omega'}
+        && \text{(IH on $c_1$, as $p_1 + |\Cp{p_1}(c_1)| = \ell_2 - 1$)} \\
+      &\step[C]  \cfg{\ell_3, S, \sigma', \omega'}
+        && \text{(\textsc{M-Jmp}).}
+  \end{align*}
+  Since $\ell_3 = p + |\Cp{p}(c)|$, this concludes the case.
+
+  \item \textbf{Case \textsc{If-F} ($c = \kw{if}\ b\ \kw{then}\ c_1\ \kw{else}\ c_2$).}
+  Using the same indices as in \textsc{If-T}, we also have
+  $\Cp{\ell_2}(c_2) \subcode{\ell_2} C$, and the premises are
+  $\cfg{\sigma, b} \bigstep \kw{false}$ and
+  $\cfg{\sigma, \omega, c_2} \bigstep \cfg{\sigma', \omega'}$. Then:
+  \begin{align*}
+    \cfg{p, S, \sigma, \omega}
+      &\steps[C] \cfg{p_1 - 1, 0 :: S, \sigma, \omega}
+        && \text{(Lemma~\ref{lem:bexp} on $b$)} \\
+      &\step[C]  \cfg{\ell_2, S, \sigma, \omega}
+        && \text{(\textsc{M-JmpzT})} \\
+      &\steps[C] \cfg{\ell_3, S, \sigma', \omega'}
+        && \text{(IH on $c_2$, as $\ell_2 + |\Cp{\ell_2}(c_2)| = \ell_3$).}
+  \end{align*}
+
+  \item \textbf{Case \textsc{While-F} ($W = \kw{while}\ b\ \kw{do}\ c_1$).}
+  The premise is $\cfg{\sigma, b} \bigstep \kw{false}$, with $\sigma' = \sigma$
+  and $\omega' = \omega$. The compiler produces
+  \[
+    \Cp{p}(W) = \C(b),\; \ins{JMPZ }\ell,\; \Cp{p_1}(c_1),\; \ins{JMP } p,
+  \]
+  where $p_1 = p + |\C(b)| + 1$ and
+  $\ell = p_1 + |\Cp{p_1}(c_1)| + 1 = p + |\Cp{p}(W)|$. From
+  $\Cp{p}(W) \subcode{p} C$, we have $\C(b) \subcode{p} C$ and
+  $C[p_1 - 1] = \ins{JMPZ }\ell$. Then:
+  \begin{align*}
+    \cfg{p, S, \sigma, \omega}
+      &\steps[C] \cfg{p_1 - 1, 0 :: S, \sigma, \omega}
+        && \text{(Lemma~\ref{lem:bexp} on $b$)} \\
+      &\step[C]  \cfg{\ell, S, \sigma, \omega}
+        && \text{(\textsc{M-JmpzT}),}
+  \end{align*}
+  and $\ell = p + |\Cp{p}(W)|$.
+
+  \item \textbf{Case \textsc{While-T} ($W = \kw{while}\ b\ \kw{do}\ c_1$).}
+  Using the same decomposition as in \textsc{While-F}, we also have
+  $\Cp{p_1}(c_1) \subcode{p_1} C$ and $C[\ell - 1] = \ins{JMP } p$. The
+  premises are $\cfg{\sigma, b} \bigstep \kw{true}$,
+  $\cfg{\sigma, \omega, c_1} \bigstep \cfg{\sigma_1, \omega_1}$, and
+  $\cfg{\sigma_1, \omega_1, W} \bigstep \cfg{\sigma', \omega'}$. Then:
+  \begin{align*}
+    \cfg{p, S, \sigma, \omega}
+      &\steps[C] \cfg{p_1 - 1, 1 :: S, \sigma, \omega}
+        && \text{(Lemma~\ref{lem:bexp} on $b$)} \\
+      &\step[C]  \cfg{p_1, S, \sigma, \omega}
+        && \text{(\textsc{M-JmpzF}, since $1 \neq 0$)} \\
+      &\steps[C] \cfg{\ell - 1, S, \sigma_1, \omega_1}
+        && \text{(IH on $c_1$, as $p_1 + |\Cp{p_1}(c_1)| = \ell - 1$)} \\
+      &\step[C]  \cfg{p, S, \sigma_1, \omega_1}
+        && \text{(\textsc{M-Jmp}, jumping back to $p$)} \\
+      &\steps[C] \cfg{p + |\Cp{p}(W)|, S, \sigma', \omega'}
+        && \text{(IH on the third premise, at the same $p$).}
+  \end{align*}
+  By transitivity of $\steps[C]$, this completes the proof. \qedhere
+\end{itemize}
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:correctness}]
+We just apply Lemma~\ref{lem:com} with $C = \Cp{0}(c)$, $p = 0$, $S = \emptyStack$,
+initial store $\emptyset$, and initial output $\varepsilon$. Since
+$\Cp{0}(c) \subcode{0} \Cp{0}(c)$, we immediately get
+$\cfg{0, \emptyStack, \emptyset, \varepsilon} \steps[\Cp{0}(c)] \cfg{|\Cp{0}(c)|, \emptyStack, \sigma, \omega}$.
+\end{proof}
+
+\section{Limitation}
+
+The theorem only guarantees that programs that terminate in the interpreter also terminate in the compiled code.
+It does not say anything about programs that are stucked because of a division by zero or an uninitialized variable.
+Those are however verified by ScalaCheck.
+
+\end{document}

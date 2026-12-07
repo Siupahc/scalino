@@ -10,3 +10,10 @@ hs_err_pid*
 /.bsp/
 /.metals
 /.vscode
+# LaTeX build artifacts
+*.aux
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc

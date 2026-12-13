@@ -140,6 +140,12 @@ class WasmSuite extends ScalinoSuite:
     val expected = runBoth(program)
     assertEquals(runWasm(program), WasmResult.Ok(expected))
 
+  test("Primes.scalino runs in WebAssembly with the same output as the interpreter and VM"):
+    val program = parse(Files.readString(Path.of("examples", "Primes.scalino")))
+    val expected = runBoth(program)
+    assertEquals(expected, out(2, 3, 5, 7, 11, 13, 17, 19, 23, 29))
+    assertEquals(runWasm(program), WasmResult.Ok(expected))
+
   test("empty program runs cleanly with no output"):
     assertEquals(runWasm(Com.Skip), WasmResult.Ok(out()))
 

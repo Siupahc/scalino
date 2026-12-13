@@ -116,9 +116,10 @@
       letter-spacing: 0.04em;
     }
 
-    .badge.ok   { background: rgba(74, 222, 128, 0.16); color: var(--ok); }
-    .badge.err  { background: rgba(248, 113, 113, 0.16); color: var(--err); }
-    .badge.idle { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
+    .badge.ok    { background: rgba(74, 222, 128, 0.16); color: var(--ok); }
+    .badge.ready { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+    .badge.err   { background: rgba(248, 113, 113, 0.16); color: var(--err); }
+    .badge.idle  { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
 
     .actions {
       display: flex;
@@ -137,6 +138,13 @@
     }
 
     button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      color: #020617;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    button.primary:hover:not(:disabled) { background: #7dd3fc; border-color: #7dd3fc; color: #020617; }
     button:disabled { opacity: 0.45; cursor: default; }
 
     .console {
@@ -166,7 +174,6 @@
 
     <label class="dropzone" id="dropzone" for="file-input">
       <strong>Drop a <code>.wasm</code> module here or click to choose</strong>
-      <span>Executes <code>main()</code> natively in the browser with <code>env.print(i64)</code></span>
       <input id="file-input" type="file" accept=".wasm,application/wasm">
     </label>
 
@@ -176,7 +183,7 @@
         <span id="info">No module loaded</span>
       </div>
       <div class="actions">
-        <button id="rerun-btn" disabled>Run again</button>
+        <button id="run-btn" class="primary" disabled>Run</button>
         <button id="clear-btn" disabled>Clear</button>
       </div>
     </div>
@@ -192,10 +199,10 @@
     const statusEl = document.getElementById("status");
     const infoEl = document.getElementById("info");
     const consoleEl = document.getElementById("console");
-    const rerunBtn = document.getElementById("rerun-btn");
+    const runBtn = document.getElementById("run-btn");
     const clearBtn = document.getElementById("clear-btn");
 
-    let lastModule = null;
+    let loadedModule = null;
 
     function setStatus(kind, label) {
       statusEl.className = `badge ${kind}`;
@@ -209,10 +216,17 @@
       consoleEl.appendChild(div);
     }
 
-    async function runBytes(name, bytes) {
-      lastModule = { name, bytes };
-      rerunBtn.disabled = false;
-      clearBtn.disabled = false;
+    function resetConsole(message) {
+      consoleEl.innerHTML = "";
+      const span = document.createElement("span");
+      span.className = "placeholder";
+      span.textContent = message;
+      consoleEl.appendChild(span);
+    }
+
+    async function runLoaded() {
+      if (!loadedModule) return;
+      const { name, bytes } = loadedModule;
       consoleEl.textContent = "";
 
       const outputs = [];
@@ -234,10 +248,7 @@
         instance.exports.main();
         const elapsed = (performance.now() - start).toFixed(2);
         if (outputs.length === 0) {
-          const empty = document.createElement("span");
-          empty.className = "placeholder";
-          empty.textContent = "(program finished with no output)";
-          consoleEl.appendChild(empty);
+          resetConsole("(program finished with no output)");
         }
         setStatus("ok", "Exit 0");
         infoEl.textContent = `${name} · ${bytes.byteLength} bytes · ${elapsed} ms`;
@@ -255,7 +266,12 @@
     async function loadFile(file) {
       if (!file) return;
       const bytes = await file.arrayBuffer();
-      await runBytes(file.name, bytes);
+      loadedModule = { name: file.name, bytes };
+      runBtn.disabled = false;
+      clearBtn.disabled = false;
+      setStatus("ready", "Ready");
+      infoEl.textContent = `${file.name} · ${bytes.byteLength} bytes`;
+      resetConsole("Module loaded. Click Run to execute.");
     }
 
     fileInput.addEventListener("change", () => {
@@ -282,17 +298,15 @@
       }
     });
 
-    rerunBtn.addEventListener("click", () => {
-      if (lastModule) runBytes(lastModule.name, lastModule.bytes);
-    });
+    runBtn.addEventListener("click", () => runLoaded());
 
     clearBtn.addEventListener("click", () => {
-      lastModule = null;
-      rerunBtn.disabled = true;
+      loadedModule = null;
+      runBtn.disabled = true;
       clearBtn.disabled = true;
       setStatus("idle", "Idle");
       infoEl.textContent = "No module loaded";
-      consoleEl.innerHTML = '<span class="placeholder">Output from print(...) will appear here.</span>';
+      resetConsole("Output from print(...) will appear here.");
     });
   </script>
 </body>

@@ -1,0 +1,24 @@
+// Prints the first 10 prime numbers.
+var count = 0;
+var n = 2;
+var d = 2;
+var isPrime = 1;
+var rem = 0;
+
+while (count < 10) {
+    isPrime = 1;
+    d = 2;
+    while (d * d < n + 1) {
+        rem = n - (n / d) * d;
+        if (rem < 1) {
+            isPrime = 0;
+            d = n;
+        }
+        d = d + 1;
+    }
+    if (0 < isPrime) {
+        print(n);
+        count = count + 1;
+    }
+    n = n + 1;
+}

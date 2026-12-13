@@ -26,6 +26,9 @@ class ExamplesSuite extends ScalinoSuite:
   test("the squares program outputs 0 · 1 · 4"):
     assertEquals(runBoth(example("Squares.scalino")), out(0, 1, 4))
 
+  test("Primes.scalino prints the first 10 prime numbers"):
+    assertEquals(runBoth(example("Primes.scalino")), out(2, 3, 5, 7, 11, 13, 17, 19, 23, 29))
+
   test("print 2 × x compiles to PUSH 2, LOAD x, MUL, PRINT"):
     val program = Com.Print(AExp.Op(ArithOp.Mul, AExp.Num(2), AExp.Var("x")))
     assertEquals(Compiler.compile(program), Vector(Push(2), Load("x"), Op(ArithOp.Mul), Print))

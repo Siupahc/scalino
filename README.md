@@ -1,10 +1,11 @@
 # Scalino
 
 Scalino is a small imperative language (IMP with subtraction, integer division and `print`)
-together with two ways of running it:
+together with three ways of running it:
 
 - a **reference interpreter** that follows the big-step semantics rule by rule;
-- a **compiler** to a small stack-machine bytecode, and a **VM** that executes it.
+- a **compiler** to a small stack-machine bytecode, and a **VM** that executes it;
+- a **WebAssembly backend** that compiles the AST directly to `.wasm` (and `.wat`) for execution in a browser.
 
 Integers are unbounded. The test suite checks that the interpreter and the
 compiled code agree: same final store, same output, and the same failure when a program
@@ -34,7 +35,15 @@ After running `sbt install` (assuming `~/.local/bin` is on your `PATH`), you can
 scalino examples/Main.scalino                 # interpret a program
 scalino -compile examples/Squares.scalino     # compile it to examples/Squares.scalinobc
 scalino -vm examples/Squares.scalinobc        # run the bytecode on the VM
+scalino -wasm examples/Main.scalino           # compile it to WebAssembly (examples/Main.wasm)
+scalino -wat examples/Squares.scalino         # emit readable WebAssembly text (examples/Squares.wat)
 ```
+
+To run a generated `.wasm` file in a browser, open `wasm/runner.html` directly (no server
+needed) and drop the `.wasm` file onto the page. The WebAssembly backend uses signed 64-bit
+integers (`i64`) and imports `env.print : (i64) -> ()`; as long as intermediate values fit in
+`i64`, it produces the same output and traps on division by zero just like the interpreter
+and the VM.
 
 Without installing to `~/.local/bin`, run `sbt stage` and call `./target/scalino/bin/scalino`
 (`.\target\scalino\bin\scalino.bat` on Windows), or run through sbt directly:
@@ -128,7 +137,9 @@ src/main/scala/scalino/
   Bytecode.scala              instruction set and the .scalinobc text format
   Compiler.scala              compilation of programs to bytecode
   VM.scala                    the stack machine
+  WasmCompiler.scala          AST → WebAssembly 1.0 binary (.wasm) and text (.wat)
   Main.scala                  command-line interface
 src/test/scala/scalino/       munit test suites
 examples/                     sample programs
+wasm/runner.html              standalone browser runner for compiled .wasm modules
 ```

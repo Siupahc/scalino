@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scalino — WebAssembly Runner</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #4ade80;
+      --err: #f87171;
+      --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      display: flex;
+      justify-content: center;
+      padding: 2.5rem 1.25rem;
+    }
+
+    main {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    header h1 {
+      margin: 0 0 0.35rem;
+      font-size: 1.85rem;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 1rem;
+    }
+
+    code {
+      font-family: var(--mono);
+      background: #0b1220;
+      padding: 0.15rem 0.4rem;
+      border-radius: 5px;
+      font-size: 0.92em;
+      color: var(--accent);
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 2rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: #243247;
+    }
+
+    .dropzone strong {
+      display: block;
+      font-size: 1.1rem;
+      margin-bottom: 0.35rem;
+    }
+
+    .dropzone span {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    input[type="file"] { display: none; }
+
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .badge {
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .badge.ok   { background: rgba(74, 222, 128, 0.16); color: var(--ok); }
+    .badge.err  { background: rgba(248, 113, 113, 0.16); color: var(--err); }
+    .badge.idle { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
+
+    .actions {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem 0.85rem;
+      font-family: var(--sans);
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    button:disabled { opacity: 0.45; cursor: default; }
+
+    .console {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+      min-height: 220px;
+      font-family: var(--mono);
+      font-size: 1.15rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .console .placeholder { color: var(--muted); font-size: 0.95rem; }
+    .console .out-line    { color: var(--text); }
+    .console .err-line    { color: var(--err); margin-top: 0.35rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Scalino WebAssembly Runner</h1>
+      <p>Compile with <code>scalino -wasm program.scalino</code> and drop the resulting <code>.wasm</code> file below.</p>
+    </header>
+
+    <label class="dropzone" id="dropzone" for="file-input">
+      <strong>Drop a <code>.wasm</code> module here or click to choose</strong>
+      <span>Executes <code>main()</code> natively in the browser with <code>env.print(i64)</code></span>
+      <input id="file-input" type="file" accept=".wasm,application/wasm">
+    </label>
+
+    <div class="bar">
+      <div class="meta">
+        <span class="badge idle" id="status">Idle</span>
+        <span id="info">No module loaded</span>
+      </div>
+      <div class="actions">
+        <button id="rerun-btn" disabled>Run again</button>
+        <button id="clear-btn" disabled>Clear</button>
+      </div>
+    </div>
+
+    <div class="console" id="console" aria-live="polite">
+      <span class="placeholder">Output from print(...) will appear here.</span>
+    </div>
+  </main>
+
+  <script>
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("file-input");
+    const statusEl = document.getElementById("status");
+    const infoEl = document.getElementById("info");
+    const consoleEl = document.getElementById("console");
+    const rerunBtn = document.getElementById("rerun-btn");
+    const clearBtn = document.getElementById("clear-btn");
+
+    let lastModule = null;
+
+    function setStatus(kind, label) {
+      statusEl.className = `badge ${kind}`;
+      statusEl.textContent = label;
+    }
+
+    function appendLine(text, className) {
+      const div = document.createElement("div");
+      div.className = className;
+      div.textContent = text;
+      consoleEl.appendChild(div);
+    }
+
+    async function runBytes(name, bytes) {
+      lastModule = { name, bytes };
+      rerunBtn.disabled = false;
+      clearBtn.disabled = false;
+      consoleEl.textContent = "";
+
+      const outputs = [];
+      const imports = {
+        env: {
+          print(value) {
+            outputs.push(value.toString());
+            appendLine(value.toString(), "out-line");
+          }
+        }
+      };
+
+      const start = performance.now();
+      try {
+        const { instance } = await WebAssembly.instantiate(bytes, imports);
+        if (typeof instance.exports.main !== "function") {
+          throw new Error("module does not export a 'main' function");
+        }
+        instance.exports.main();
+        const elapsed = (performance.now() - start).toFixed(2);
+        if (outputs.length === 0) {
+          const empty = document.createElement("span");
+          empty.className = "placeholder";
+          empty.textContent = "(program finished with no output)";
+          consoleEl.appendChild(empty);
+        }
+        setStatus("ok", "Exit 0");
+        infoEl.textContent = `${name} · ${bytes.byteLength} bytes · ${elapsed} ms`;
+      } catch (err) {
+        const elapsed = (performance.now() - start).toFixed(2);
+        const label = err instanceof WebAssembly.RuntimeError
+          ? `error: wasm trap: ${err.message}`
+          : `error: ${err.message}`;
+        appendLine(label, "err-line");
+        setStatus("err", err instanceof WebAssembly.RuntimeError ? "Trap" : "Error");
+        infoEl.textContent = `${name} · ${bytes.byteLength} bytes · ${elapsed} ms`;
+      }
+    }
+
+    async function loadFile(file) {
+      if (!file) return;
+      const bytes = await file.arrayBuffer();
+      await runBytes(file.name, bytes);
+    }
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files.length > 0) {
+        loadFile(fileInput.files[0]);
+        fileInput.value = "";
+      }
+    });
+
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+
+    dropzone.addEventListener("dragleave", () => {
+      dropzone.classList.remove("dragover");
+    });
+
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length > 0) {
+        loadFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    rerunBtn.addEventListener("click", () => {
+      if (lastModule) runBytes(lastModule.name, lastModule.bytes);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      lastModule = null;
+      rerunBtn.disabled = true;
+      clearBtn.disabled = true;
+      setStatus("idle", "Idle");
+      infoEl.textContent = "No module loaded";
+      consoleEl.innerHTML = '<span class="placeholder">Output from print(...) will appear here.</span>';
+    });
+  </script>
+</body>
+</html>

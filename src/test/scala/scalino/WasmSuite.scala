@@ -185,9 +185,9 @@ class WasmSuite extends ScalinoSuite:
     assertEquals(runWasm(program), WasmResult.Ok(expected))
 
   test("division by zero traps in WebAssembly after printing earlier output"):
-    val program = parse("print(1); print(2); print(10 / 0); print(3);")
+    val program = parse(Files.readString(Path.of("examples", "DivZero.scalino")))
     val failure = stuckBoth(program)
-    assertEquals(failure, Failure(Stuck.DivisionByZero, out(1, 2)))
+    assertEquals(failure, Failure(Stuck.DivisionByZero, out(10)))
     runWasm(program) match
       case WasmResult.Trapped(printed, _) => assertEquals(printed, failure.out)
       case other                          => fail(s"expected WebAssembly trap, got $other")

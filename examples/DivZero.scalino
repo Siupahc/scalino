@@ -1,0 +1,4 @@
+// Prints 10, then gets stuck on division by zero.
+var x = 10;
+print(x);
+print(x / (x - 10));

@@ -29,6 +29,9 @@ class ExamplesSuite extends ScalinoSuite:
   test("Primes.scalino prints the first 10 prime numbers"):
     assertEquals(runBoth(example("Primes.scalino")), out(2, 3, 5, 7, 11, 13, 17, 19, 23, 29))
 
+  test("DivZero.scalino prints 10 then gets stuck on division by zero"):
+    assertEquals(stuckBoth(example("DivZero.scalino")), Failure(Stuck.DivisionByZero, out(10)))
+
   test("print 2 × x compiles to PUSH 2, LOAD x, MUL, PRINT"):
     val program = Com.Print(AExp.Op(ArithOp.Mul, AExp.Num(2), AExp.Var("x")))
     assertEquals(Compiler.compile(program), Vector(Push(2), Load("x"), Op(ArithOp.Mul), Print))

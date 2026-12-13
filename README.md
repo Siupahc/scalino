@@ -21,21 +21,29 @@ gets stuck.
 ```sh
 sbt compile
 sbt test
+sbt stage       # builds a standalone CLI in target/scalino/bin/scalino(.bat)
+sbt install     # stages and links `scalino` into ~/.local/bin
 ```
 
 ## Run
 
-The `scalino` command has three modes:
+After running `sbt install` (assuming `~/.local/bin` is on your `PATH`), you can invoke
+`scalino` directly in any of its three modes:
 
 ```sh
-sbt "run examples/Main.scalino"                 # interpret a program
-sbt "run -compile examples/Squares.scalino"     # compile it to examples/Squares.scalinobc
-sbt "run -vm examples/Squares.scalinobc"        # run the bytecode on the VM
+scalino examples/Main.scalino                 # interpret a program
+scalino -compile examples/Squares.scalino     # compile it to examples/Squares.scalinobc
+scalino -vm examples/Squares.scalinobc        # run the bytecode on the VM
 ```
 
-Pass one `run` per sbt invocation. To run several commands in a row without restarting
-sbt each time, open the sbt shell with `sbt` and type them there, e.g.
-`run examples/Main.scalino`.
+Without installing to `~/.local/bin`, run `sbt stage` and call `./target/scalino/bin/scalino`
+(`.\target\scalino\bin\scalino.bat` on Windows), or run through sbt directly:
+
+```sh
+sbt "run examples/Main.scalino"
+sbt "run -compile examples/Squares.scalino"
+sbt "run -vm examples/Squares.scalinobc"
+```
 
 Running `examples/Main.scalino` prints the values one per line:
 
@@ -81,10 +89,10 @@ Values printed by the program go to stdout and errors go to stderr.
 | 2 | the program got stuck (division by zero, unbound variable); what it printed before is still shown |
 
 ```
-$ sbt "run bad.scalino"
+$ scalino bad.scalino
 bad.scalino:2:7: error: variable 'y' is not declared
 
-$ sbt "run div.scalino"
+$ scalino div.scalino
 1
 error: stuck: division by zero
 ```

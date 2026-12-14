@@ -1,0 +1,307 @@
+\documentclass[aspectratio=169,12pt]{beamer}
+
+\usetheme[progressbar=frametitle,numbering=fraction]{metropolis}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb}
+\usepackage{mathpartir}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+\usepackage{listings}
+
+\definecolor{mDark}{HTML}{23373B}
+\definecolor{mCodeBg}{HTML}{F4F6F8}
+\definecolor{mMuted}{HTML}{606C76}
+
+\setbeamercolor{palette primary}{bg=mDark,fg=white}
+\setbeamercolor{frametitle}{bg=mDark,fg=white}
+\setbeamercolor{background canvas}{bg=white}
+\setbeamercolor{block title}{bg=mCodeBg,fg=mDark}
+\setbeamercolor{block body}{bg=mCodeBg!45,fg=black}
+
+% Macros matching proof.tex
+\newcommand{\C}{\mathcal{C}}
+\newcommand{\Cp}[1]{\mathcal{C}_{#1}}
+\newcommand{\bigstep}{\Downarrow}
+\newcommand{\step}[1][]{\to_{#1}}
+\newcommand{\steps}[1][]{\to^*_{#1}}
+\newcommand{\subcode}[1]{\sqsubseteq_{#1}}
+\newcommand{\cfg}[1]{\langle #1 \rangle}
+\newcommand{\emptyStack}{[\,]}
+\newcommand{\kw}[1]{\textsf{\bfseries #1}}
+\newcommand{\ins}[1]{\texttt{#1}}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{mCodeBg},
+  frame=single,
+  rulecolor=\color{mDark!20},
+  xleftmargin=5pt,
+  xrightmargin=5pt,
+  framexleftmargin=3pt,
+  framexrightmargin=3pt,
+  aboveskip=6pt,
+  belowskip=6pt,
+  showstringspaces=false,
+  columns=flexible,
+}
+
+\title{Scalino}
+\subtitle{CS-462 Course Project}
+\author{Louis Chapuis}
+\institute{EPFL}
+\date{December 2026}
+
+\begin{document}
+
+% ----------------------------------------------------------------------
+% 1. Title
+% ----------------------------------------------------------------------
+\maketitle
+
+% ----------------------------------------------------------------------
+% 2. The language
+% ----------------------------------------------------------------------
+\begin{frame}[fragile]{The language}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.44\textwidth}
+      \small\texttt{examples/Squares.scalino}
+\begin{lstlisting}[basicstyle=\ttfamily\small]
+var i = 0;
+while (i < 3) {
+    print(i * i);
+    i = i + 1;
+}
+\end{lstlisting}
+
+    \column{0.52\textwidth}
+      \vspace{0.5em}
+      \small
+      \begin{itemize}
+        \setlength{\itemsep}{0.6em}
+        \item IMP + subtraction, integer division, and \texttt{print}
+        \item Unbounded integers (\texttt{BigInt})
+        \item Variables must be declared with \texttt{var} before use
+        \item Written in Scala 3 (no runtime dependencies)
+      \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ----------------------------------------------------------------------
+% 3. Reference interpreter (big-step)
+% ----------------------------------------------------------------------
+\begin{frame}{Reference interpreter (big-step)}
+  \small Configuration: $\cfg{\sigma, \omega, c} \bigstep \cfg{\sigma', \omega'}$
+  \hfill {\scriptsize\textcolor{mMuted}{$\sigma$: store,\; $\omega \in \mathbb{Z}^*$: printed output}}
+
+  \vspace{0.8em}
+  {\small\[
+    \inferrule*[left=\scriptsize Div]
+      {\cfg{\sigma, a_1} \bigstep n_1 \\ \cfg{\sigma, a_2} \bigstep n_2 \\ n_2 \neq 0}
+      {\cfg{\sigma, a_1 / a_2} \bigstep \mathrm{trunc}(n_1 / n_2)}
+  \]}
+
+  \vspace{0.4em}
+  {\small\[
+    \inferrule*[left=\scriptsize Print]
+      {\cfg{\sigma, a} \bigstep n}
+      {\cfg{\sigma, \omega, \kw{print}\ a} \bigstep \cfg{\sigma, \omega \cdot n}}
+  \]}
+
+  \onslide<2->{
+    \vspace{0.7em}
+    \small Division by zero or reading an unassigned variable gets stuck, preserving what was already printed in $\omega$.
+  }
+\end{frame}
+
+% ----------------------------------------------------------------------
+% 4. Compiler & stack VM
+% ----------------------------------------------------------------------
+\begin{frame}[fragile]{Compiler \& stack VM}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.38\textwidth}
+      \footnotesize\texttt{Squares.scalinobc}
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+0:  PUSH 0       8:  MUL
+1:  STORE i      9:  PRINT
+2:  LOAD i      10:  LOAD i
+3:  PUSH 3      11:  PUSH 1
+4:  LT          12:  ADD
+5:  JMPZ 15     13:  STORE i
+6:  LOAD i      14:  JMP 2
+7:  LOAD i
+\end{lstlisting}
+
+    \column{0.59\textwidth}
+      \onslide<2->
+      \footnotesize Small-step VM: $\cfg{pc, S, \sigma, \omega} \step[C] \cfg{pc', S', \sigma', \omega'}$
+
+      \vspace{0.6em}
+      \begin{center}
+      \begin{tikzpicture}[
+        cell/.style={draw=mDark!60, fill=mCodeBg, minimum width=1.1cm, minimum height=0.6cm, font=\ttfamily\footnotesize},
+        lbl/.style={font=\scriptsize\sffamily, text=mMuted},
+        arr/.style={-{Stealth[length=2.2mm]}, thick, draw=mDark!80}
+      ]
+        % Stack before: [3, 2, ...]
+        \node[cell] (b1) {3};
+        \node[cell, below=0pt of b1] (b2) {2};
+        \node[cell, below=0pt of b2, fill=white, draw=mDark!30, dashed] (b3) {$\dots$};
+        \node[lbl, above=2pt of b1] {top};
+        \node[lbl, below=3pt of b3] {stack $S$};
+        \node[lbl, left=4pt of b1] {$n_2$};
+        \node[lbl, left=4pt of b2] {$n_1$};
+
+        % Operation box in the middle
+        \node[draw=mDark, rounded corners=3pt, fill=white, right=0.85cm of b1, yshift=-0.3cm,
+              minimum width=1.45cm, minimum height=0.75cm, align=center, font=\ttfamily\footnotesize] (op)
+              {\textbf{MUL}\\[-2pt]{\scriptsize\textcolor{mMuted}{at $pc$}}};
+
+        % Stack after: [6, ...]
+        \node[cell, right=0.85cm of op, yshift=0.05cm] (a1) {6};
+        \node[cell, below=0pt of a1, fill=white, draw=mDark!30, dashed] (a2) {$\dots$};
+        \node[lbl, above=2pt of a1] {top};
+        \node[lbl, below=3pt of a2] {$pc + 1$};
+        \node[lbl, right=4pt of a1] {$n_1 \times n_2$};
+
+        \draw[arr] (b1.east) -- ([yshift=4pt]op.west);
+        \draw[arr] (b2.east) -- ([yshift=-4pt]op.west);
+        \draw[arr] (op.east) -- (a1.west);
+      \end{tikzpicture}
+      \end{center}
+
+      {\scriptsize\[
+        \inferrule*[left=\scriptsize M-Mul]
+          {C[pc] = \ins{MUL}}
+          {\cfg{pc, n_2{::}n_1{::}S, \sigma, \omega} \step[C] \cfg{pc{+}1, (n_1{\times}n_2){::}S, \sigma, \omega}}
+      \]}
+  \end{columns}
+
+  \onslide<3->
+  \vspace{0.35em}
+  \footnotesize\centering
+  $\Cp{p}(\kw{while}\ b\ \kw{do}\ c) \;=\; \C(b),\;\; \ins{JMPZ}\ \ell,\;\; \Cp{p_1}(c),\;\; \ins{JMP}\ p$
+\end{frame}
+
+% ----------------------------------------------------------------------
+% 5. Property-based testing (before the proof)
+% ----------------------------------------------------------------------
+\begin{frame}[fragile]{Property-based testing (ScalaCheck)}
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+forAll(program) { case Program(c) =>
+  val code = Compiler.compile(c)
+  Interpreter.run(c) match
+    case Right(State(store, out)) =>
+      assertEquals(VM.run(code), Right(Config(code.length, Nil, store, out)))
+    case Left(failure) =>
+      assertEquals(VM.run(code), Left(failure))
+}
+\end{lstlisting}
+
+  \onslide<2->
+  \vspace{0.4em}
+  \small
+  \begin{itemize}
+    \setlength{\itemsep}{0.45em}
+    \item 5 properties, 1000 random programs each (loops bounded: $\le 4$ iterations, depth $\le 2$)
+    \item $\sim$66\% terminate, $\sim$34\% get stuck
+  \end{itemize}
+\end{frame}
+
+% ----------------------------------------------------------------------
+% 6. Correctness proof
+% ----------------------------------------------------------------------
+\begin{frame}{Compiler correctness proof}
+  \small Whenever a program terminates in the interpreter, its compiled code ends in the same store and output on the VM:
+  \begin{block}{Theorem}
+    \[
+      \cfg{\emptyset, \varepsilon, c} \bigstep \cfg{\sigma, \omega}
+      \quad\implies\quad
+      \cfg{0, \emptyStack, \emptyset, \varepsilon}
+        \steps[\Cp{0}(c)] \cfg{|\Cp{0}(c)|, \emptyStack, \sigma, \omega}
+    \]
+  \end{block}
+
+  \onslide<2->{
+    \vspace{0.55em}
+    \small Direct induction fails on $c_1;\, c_2$ ($c_2$ starts at $p_2 \neq 0$, in $(\sigma', \omega')$, inside a larger bytecode $C$).
+  }
+
+  \onslide<3->{
+    \vspace{0.55em}
+    \small Generalize with $D \subcode{p} C$ ($D$ sits in $C$ at index $p$) and arbitrary stack $S$:
+    \[
+      \cfg{\sigma, \omega, c} \bigstep \cfg{\sigma', \omega'} \;\land\; \Cp{p}(c) \subcode{p} C
+      \implies
+      \cfg{p, S, \sigma, \omega} \steps[C] \cfg{p + |\Cp{p}(c)|, S, \sigma', \omega'}
+    \]
+  }
+\end{frame}
+
+% ----------------------------------------------------------------------
+% 7. WebAssembly backend
+% ----------------------------------------------------------------------
+\begin{frame}[fragile]{WebAssembly backend}
+  \small Compiled from the \textbf{AST}, not bytecode (structured control flow, no \texttt{JMP}).
+
+  \vspace{0.4em}
+  \footnotesize\texttt{Squares.wat}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+(import "env" "print" (func $print (param i64)))
+(func (export "main") (local $i i64)
+  i64.const 0   local.set $i
+  block  loop
+    local.get $i  i64.const 3  i64.lt_s  i32.eqz  br_if 1
+    local.get $i  local.get $i  i64.mul  call $print
+    local.get $i  i64.const 1  i64.add  local.set $i
+    br 0
+  end  end)
+\end{lstlisting}
+
+  \onslide<2->
+  \vspace{0.4em}
+  \footnotesize Direct \texttt{.wasm} binary emission in Scala. Uses \texttt{i64} (\texttt{i64.div\_s} traps on \texttt{/ 0}).
+\end{frame}
+
+% ----------------------------------------------------------------------
+% 8. Demo
+% ----------------------------------------------------------------------
+\begin{frame}[fragile]{Demo}
+  \small
+  \begin{enumerate}
+    \setlength{\itemsep}{0.9em}
+    \item First 10 primes (\texttt{examples/Primes.scalino}) on the interpreter and VM:
+\begin{lstlisting}
+scalino examples/Primes.scalino
+scalino -compile examples/Primes.scalino
+scalino -vm examples/Primes.scalinobc
+\end{lstlisting}
+
+    \item Compile to WebAssembly and run in the browser (\texttt{wasm/runner.html}):
+\begin{lstlisting}
+scalino -wasm examples/Primes.scalino
+\end{lstlisting}
+
+    \item Division by zero (\texttt{examples/DivZero.scalino}):
+\begin{lstlisting}
+scalino examples/DivZero.scalino
+scalino -wasm examples/DivZero.scalino
+\end{lstlisting}
+  \end{enumerate}
+\end{frame}
+
+% ----------------------------------------------------------------------
+% 9. Limitations
+% ----------------------------------------------------------------------
+\begin{frame}{Limitations}
+  \begin{itemize}
+    \setlength{\itemsep}{0.9em}
+    \item Paper proof only (not mechanized in Rocq / Lean)
+    \item Proof only covers terminating runs (not stuck or diverging programs)
+    \item WebAssembly backend uses \texttt{i64} instead of \texttt{BigInt}
+  \end{itemize}
+\end{frame}
+
+\end{document}

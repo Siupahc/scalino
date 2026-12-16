@@ -22,3 +22,7 @@ hs_err_pid*
 *.nav
 *.snm
 *.vrb
+/.bloop
+/project/project
+project/metals.sbt
+/project/.bloop

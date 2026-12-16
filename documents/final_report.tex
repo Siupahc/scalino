@@ -1,0 +1,137 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{hyperref}
+
+\hypersetup{hidelinks}
+
+\newcommand{\Cp}[1]{\mathcal{C}_{#1}}
+\newcommand{\C}{\mathcal{C}}
+\newcommand{\bigstep}{\Downarrow}
+\newcommand{\steps}[1][]{\to^*_{#1}}
+\newcommand{\subcode}[1]{\sqsubseteq_{#1}}
+\newcommand{\cfg}[1]{\langle #1 \rangle}
+\newcommand{\emptyStack}{[\,]}
+\newcommand{\kw}[1]{\textsf{\bfseries #1}}
+
+\title{CS-462 Final Report \\ \large Scalino}
+\author{Louis Chapuis}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Vision}
+
+The vision stayed the same from the proposal through the end of the project:
+Scalino is IMP with subtraction, integer division, and \kw{print} (with
+unbounded integers), together with a big-step reference interpreter and a
+compiler to a small stack machine, and the goal is to show that the two agree.
+After the tests and paper proof from Check-In~\#3, I added a WebAssembly
+backend and packaged the project so it can be run directly as a \texttt{scalino}
+command.
+
+\section{Summary of progress}
+
+Since Check-In~\#3, I added the standalone \texttt{scalino} CLI, implemented
+the WebAssembly backend (with unit and ScalaCheck tests and a small browser
+runner), updated the \texttt{README} with demo instructions, and prepared the
+in-class presentation. Everything is in the repository at
+\url{https://github.com/Siupahc/scalino}.
+
+\medskip
+\noindent
+\begin{tabular}{@{}l p{10.6cm}@{}}
+  \texttt{build.sbt}                  & \texttt{sbt stage} and \texttt{sbt install} tasks for a standalone \texttt{scalino} command \\
+  \texttt{WasmCompiler.scala}         & AST-to-WebAssembly(\texttt{.wasm}) and (\texttt{.wat}) compiler \\
+  \texttt{Main.scala}                 & added \texttt{-wasm} and \texttt{-wat} modes \\
+  \texttt{WasmSuite.scala}            & 12 unit tests  \\
+  \texttt{WasmPropertySuite.scala}    & 2 ScalaCheck properties validating and running WASM in V8 \\
+  \texttt{wasm/runner.html}           & small HTML page to load and run compiled \texttt{.wasm} files in a browser \\
+  \texttt{examples/Primes.scalino}    & example printing the first 10 prime numbers \\
+  \texttt{examples/DivZero.scalino}   & negative example (prints 10, then gets stuck on division by zero) \\
+  \texttt{documents/presentation.pdf} & Beamer slides used for the class presentation \\
+  \texttt{README.md}                  & build/install instructions, demo steps, tests, and proof reference \\
+\end{tabular}
+\medskip
+
+For the CLI, I wrote \texttt{sbt stage} and \texttt{sbt install} directly in
+\texttt{build.sbt}, and it makes running \texttt{scalino} easy: \texttt{scalino examples/Primes.scalino}
+
+For WebAssembly, \texttt{WasmCompiler} compiles from the AST rather than from
+the bytecode, because WebAssembly has structured control flow
+(\texttt{if}/\texttt{else}, \texttt{block}/\texttt{loop}/\texttt{br\_if}) and
+no \texttt{JMP}, ans thus greatly resembles the AST. It emits binary \texttt{.wasm} directly in Scala and can also emit readable
+\texttt{.wat} text. Variables become \texttt{i64} locals, \kw{print} calls an
+imported \texttt{env.print : (i64) -> ()} function, and \texttt{i64.div\_s}
+truncates towards zero and traps on division by zero. As long as intermediate
+values stay within signed 64-bit integers and variables are assigned before
+being read, it agrees with the interpreter and the VM.
+
+To check that the WebAssembly backend agrees with the interpreter, running the
+compiled module and comparing the printed output only covers what the program
+prints, not the final store (since WebAssembly locals are not exposed). To work
+around this, I appended \kw{print} statements for every variable in the store
+at the end of terminating programs before compiling to WebAssembly, so the
+final store becomes observable too. The suite in
+\texttt{WasmPropertySuite.scala} was generated quickly with AI as a proof of
+concept to verify that this idea worked, and the tests pass on \texttt{i64}-safe
+programs (and on division-by-zero traps). The paper proof of
+$\cfg{\emptyset, \varepsilon, c} \bigstep \cfg{\sigma, \omega} \implies
+\cfg{0, \emptyStack, \emptyset, \varepsilon} \steps[\Cp{0}(c)]
+\cfg{|\Cp{0}(c)|, \emptyStack, \sigma, \omega}$
+is in \texttt{documents/proof.pdf}.
+
+\section{Activity breakdown}
+
+I worked alone on this project.
+
+\section{Productivity analysis}
+
+In Check-In~\#3, my \emph{Satisfactory} goal was to polish the repository,
+update the README, package the \texttt{scalino} command, and write the final
+report, and my \emph{Good/Excellent} goal was to add the WebAssembly backend
+and run ScalaCheck agreement tests against it. I finished both. My estimate for
+this last phase was fairly accurate: emitting minimal \texttt{.wasm} binaries
+directly from the AST was simpler than I expected, and the boring part of respecting the \texttt{wasm} binary format specification
+was made easier by using AI to to add the boring details (things like header, section, and glue code basically).
+
+\section{Self-assessment}
+
+\textbf{Excellent.} I reached both the \emph{Satisfactory} and
+\emph{Good/Excellent} goals from Check-In~\#3: the interpreter, bytecode
+compiler, stack VM, paper correctness proof, standalone CLI, WebAssembly
+backend, browser runner, and ScalaCheck tests for both compilers are all
+working and tested in CI.
+
+\section{Possible next steps}
+
+If I were to continue working on Scalino, a few natural next steps would be:
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \setlength{\parskip}{0pt}
+  \item \textbf{Mechanized proof and stuck/diverging runs:} mechanize the
+  bytecode compiler proof in Rocq or Lean, and make it cover stuck and non-terminating runs.
+  \item \textbf{Paper proof for the WebAssembly backend:} prove correctness of
+  \texttt{WasmCompiler} for \texttt{i64}-safe programs. This should not be too hard,
+  because the structured control flow of WebAssembly removes the jumps and code indexes that made the original proof tricky.
+  \item \textbf{Simple AST optimizations:} add constant folding (e.g.\
+  $2 + 3 \rightsquigarrow 5$) or dead-code elimination (e.g.\ dropping untaken
+  branches of \texttt{if (false)}) before compilation, and prove they preserve
+  the big-step semantics.
+  \item \textbf{More language features:} add functions with local scopes,
+  Boolean operators, or arrays.
+\end{itemize}
+
+\section{AI use}
+
+As in the previous check-ins, I used AI assistants (Claude and Gemini) to
+discuss design questions (packaging the CLI, structuring the
+WebAssembly binary encoder and WASM Proberty-based tests), to help
+write tests, the HTML runner, and Beamer slides, and to help draft and format
+the \LaTeX{} documents and \texttt{README}, which I then reviewed, tested, and
+edited.
+
+\end{document}

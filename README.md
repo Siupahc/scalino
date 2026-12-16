@@ -7,7 +7,7 @@ together with three ways of running it:
 - a **compiler** to a small stack-machine bytecode, and a **VM** that executes it;
 - a **WebAssembly backend** that compiles the AST directly to `.wasm` (and `.wat`) for execution in a browser.
 
-Integers are unbounded. The test suite checks that the interpreter and the
+Integers are unbounded (signed `i64` in the WebAssembly backend). The test suite checks that the interpreter and the
 compiled code agree: same final store, same output, and the same failure when a program
 gets stuck.
 
@@ -16,6 +16,7 @@ gets stuck.
 - JDK 17 or newer (developed with JDK 25)
 - [sbt](https://www.scala-sbt.org/download/) — the project pins sbt 2.1.0 and Scala 3.10.1,
   both downloaded automatically on the first run
+- [Node.js](https://nodejs.org/) (optional, to run WebAssembly execution tests)
 
 ## Build and test
 
@@ -29,7 +30,7 @@ sbt install     # stages and links `scalino` into ~/.local/bin
 ## Run
 
 After running `sbt install` (assuming `~/.local/bin` is on your `PATH`), you can invoke
-`scalino` directly in any of its three modes:
+`scalino` directly in any of its modes:
 
 ```sh
 scalino examples/Main.scalino                 # interpret a program
@@ -39,11 +40,7 @@ scalino -wasm examples/Main.scalino           # compile it to WebAssembly (examp
 scalino -wat examples/Squares.scalino         # emit readable WebAssembly text (examples/Squares.wat)
 ```
 
-To run a generated `.wasm` file in a browser, open `wasm/runner.html` directly (no server
-needed) and drop the `.wasm` file onto the page. The WebAssembly backend uses signed 64-bit
-integers (`i64`) and imports `env.print : (i64) -> ()`; as long as intermediate values fit in
-`i64`, it produces the same output and traps on division by zero just like the interpreter
-and the VM.
+To run a generated `.wasm` file in a browser, open `wasm/runner.html` directly, drop or select the `.wasm` file, and click **Run**.
 
 Without installing to `~/.local/bin`, run `sbt stage` and call `./target/scalino/bin/scalino`
 (`.\target\scalino\bin\scalino.bat` on Windows), or run through sbt directly:
@@ -101,10 +98,68 @@ Values printed by the program go to stdout and errors go to stderr.
 $ scalino bad.scalino
 bad.scalino:2:7: error: variable 'y' is not declared
 
-$ scalino div.scalino
-1
+$ scalino examples/DivZero.scalino
+10
 error: stuck: division by zero
 ```
+
+## Demo
+
+All demo inputs are in `examples/`. After `sbt install` (or using `./target/scalino/bin/scalino`
+after `sbt stage`):
+
+1. **Positive example, first 10 prime numbers (`examples/Primes.scalino`)** on the
+   reference interpreter and on the stack VM (both print `2, 3, 5, 7, 11, 13, 17, 19, 23, 29`):
+
+   ```sh
+   scalino examples/Primes.scalino
+   scalino -compile examples/Primes.scalino
+   scalino -vm examples/Primes.scalinobc
+   ```
+
+2. **WebAssembly in the browser**:
+
+   ```sh
+   scalino -wasm examples/Primes.scalino
+   scalino -wat examples/Squares.scalino   # optional: inspect readable WAT
+   ```
+
+   Open `wasm/runner.html` in any modern browser, load `examples/Primes.wasm`, and click **Run**
+   to see the same 10 primes executed natively in WebAssembly.
+
+3. **Negative example, partial output and runtime failure (`examples/DivZero.scalino`)**:
+
+   ```sh
+   scalino examples/DivZero.scalino        # prints 10, then "error: stuck: division by zero" (exit 2)
+   scalino -wasm examples/DivZero.scalino  # load examples/DivZero.wasm in runner.html -> prints 10, then traps
+   ```
+
+## Testing and correctness proof
+
+`sbt test` runs 49 tests across 7 suites (also run in CI on every push):
+
+- **Unit tests** (`ParserSuite`, `SemanticsSuite`, `BytecodeSuite`, `ExamplesSuite`, `WasmSuite`):
+  parsing and declaration checks, big-step/VM rules, bytecode formatting, all `examples/*.scalino`
+  programs, LEB128 encoding, WAT output, and V8 WebAssembly execution (when `node` is installed).
+- **Property-based tests** (`PropertySuite` and `WasmPropertySuite`, 7 ScalaCheck properties ×
+  1,000 random programs each):
+  - bytecode VM: agreement theorem on both terminating and stuck programs, both expression lemmas
+    on arbitrary stacks, jump-target bounds, and `.scalinobc` round-tripping;
+  - WebAssembly backend (via a persistent Node.js/V8 worker): binary module validation on all
+    generated programs, and agreement with the interpreter on `i64`-safe programs without unbound
+    variables, checking printed output, division-by-zero traps, and the final value of every bound
+    variable (by appending `print(x)` probes at the end of terminating programs).
+
+To inspect the distribution of randomly generated programs (termination vs. stuck ratio, loop
+nesting, value sizes):
+
+```sh
+sbt "Test/runMain scalino.GeneratorStats"
+```
+
+The paper proof of compiler correctness ($\langle \emptyset, \varepsilon, c \rangle \Downarrow
+\langle \sigma, \omega \rangle \implies \langle 0, [], \emptyset, \varepsilon \rangle \to^*_{\mathcal{C}_0(c)}
+\langle |\mathcal{C}_0(c)|, [], \sigma, \omega \rangle$) is in `documents/proof.pdf`.
 
 ## The language
 
@@ -139,7 +194,8 @@ src/main/scala/scalino/
   VM.scala                    the stack machine
   WasmCompiler.scala          AST → WebAssembly 1.0 binary (.wasm) and text (.wat)
   Main.scala                  command-line interface
-src/test/scala/scalino/       munit test suites
-examples/                     sample programs
+src/test/scala/scalino/       munit & ScalaCheck test suites, Generators, GeneratorStats
+examples/                     sample programs (Main, Squares, Primes, DivZero)
 wasm/runner.html              standalone browser runner for compiled .wasm modules
+documents/                    correctness proof (proof.pdf), slides, and progress reports
 ```
